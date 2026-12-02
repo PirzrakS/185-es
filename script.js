@@ -756,6 +756,7 @@
         .filter((item) => item.title);
       result[String(name)] = {
         teacher: String(value.teacher || ""),
+        deadline: String(value.deadline || ""),
         items,
       };
     });
@@ -804,8 +805,9 @@
 
     refs.notesTitle.textContent = `Конспекты — ${name}`;
     refs.notesSub.textContent = [
+      entry.deadline ? entry.deadline : "",
       entry.teacher,
-      `${entry.items.length} ${entry.items.length === 1 ? "конспект" : "конспекта"}`,
+      `${entry.items.length} ${entry.items.length === 1 ? "конспект" : entry.items.length < 5 ? "конспекта" : "конспектов"}`,
     ]
       .filter(Boolean)
       .join(" · ");

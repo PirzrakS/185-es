@@ -504,6 +504,118 @@ body.editing .pair { border-color: var(--line); }
 
 .now-next:empty { display: none; }
 
+.now-tomorrow {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.now-tomorrow::first-line { color: var(--muted); }
+
+/* Кнопка «Конспекты» под парой */
+.notes-btn {
+  align-self: flex-start;
+  margin-top: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.notes-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+/* Окно конспектов */
+.notes-dialog {
+  width: min(520px, calc(100% - 1.5rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(10, 15, 30, 0.35);
+}
+
+.notes-dialog::backdrop {
+  background: rgba(10, 15, 30, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.notes-inner { padding: 1.3rem; }
+.notes-inner h2 { margin: 0 0 0.25rem; font-size: 1.15rem; }
+
+.notes-sub {
+  margin: 0 0 0.9rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.notes-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: note;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.note-item {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 60%, var(--card));
+  font-size: 0.88rem;
+}
+
+.note-item label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  cursor: pointer;
+}
+
+.note-item input {
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.note-title { font-weight: 600; }
+
+.note-item.is-done .note-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.note-meta {
+  padding-left: 1.6rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.notes-hint {
+  margin: 0 0 0.9rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
 @media (max-width: 700px) {
   .now { grid-template-columns: 1fr; }
   .now-next { padding-left: 0; border-left: 0; text-align: left; max-width: none; }
@@ -888,7 +1000,7 @@ body.is-admin main { padding-bottom: 6.5rem; }
 
 /* Печать */
 @media print {
-  .topbar, .hint, .toast, .skip-link, .editor, .bg, .admin-panel, .loadstate { display: none !important; }
+  .topbar, .hint, .toast, .skip-link, .editor, .bg, .admin-panel, .loadstate, .notes-dialog, .notes-btn { display: none !important; }
   body { background: #fff; }
   .grid { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 6mm; }
   .day { break-inside: avoid; box-shadow: none; background: #fff; backdrop-filter: none; }

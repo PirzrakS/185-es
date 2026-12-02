@@ -73,6 +73,7 @@
         <p class="now-meta" id="nowMeta"></p>
       </div>
       <p class="now-next" id="nowNext"></p>
+      <p class="now-tomorrow" id="nowTomorrow" hidden></p>
     </section>
 
     <p class="hint" id="hint"></p>
@@ -152,6 +153,16 @@
         <button class="btn btn-small btn-primary" type="submit">Сохранить</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="notes-dialog" id="notesDialog" aria-labelledby="notesTitle">
+    <div class="notes-inner">
+      <h2 id="notesTitle">Конспекты</h2>
+      <p class="notes-sub" id="notesSub"></p>
+      <ol class="notes-list" id="notesList"></ol>
+      <p class="notes-hint">Отмечайте готовые — галочки сохраняются в этом браузере.</p>
+      <button class="btn btn-primary" id="notesClose" type="button">Закрыть</button>
+    </div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

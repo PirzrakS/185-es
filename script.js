@@ -4,8 +4,11 @@
 
   const DATA_URL = "./schedule.json";
   const OVERRIDES_URL = "./overrides.json";
+  const NOTES_URL = "./notes.json";
   const ADMIN_KEY = "schedule-185es:admin";
   const DRAFT_KEY = "schedule-185es:draft-v1";
+  const NOTES_DONE_KEY = "schedule-185es:notes-done";
+  const DAY_ROLLOVER_MINUTES = 15 * 60; // в 15:00 сайт переключается на следующий день
   const MONTHS = [
     "января", "февраля", "марта", "апреля", "мая", "июня",
     "июля", "августа", "сентября", "октября", "ноября", "декабря",
@@ -37,6 +40,12 @@
     nowTitle: $("#nowTitle"),
     nowMeta: $("#nowMeta"),
     nowNext: $("#nowNext"),
+    nowTomorrow: $("#nowTomorrow"),
+    notesDialog: $("#notesDialog"),
+    notesTitle: $("#notesTitle"),
+    notesSub: $("#notesSub"),
+    notesList: $("#notesList"),
+    notesClose: $("#notesClose"),
     hint: $("#hint"),
     editToggle: $("#editToggle"),
     editLabel: $("#editLabel"),
@@ -66,6 +75,7 @@
   let data = null;
   let overrides = {};
   let weeklyExtras = {};
+  let notes = {};
   let viewWeek = 1;
   let editMode = false;
   let editing = null;
@@ -253,6 +263,16 @@
     return startOfDay(new Date());
   }
 
+  /* После 15:00 сайт считает текущим уже следующий день. */
+  function isRolled() {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes() >= DAY_ROLLOVER_MINUTES;
+  }
+
+  function effectiveDate() {
+    return isRolled() ? addDays(startOfToday(), 1) : startOfToday();
+  }
+
   function isoOf(date) {
     const y = date.getFullYear();
     const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -267,7 +287,7 @@
 
   function weekIndexNow() {
     const ref = parseISO(data.refMonday);
-    const diffDays = Math.round((startOfToday() - ref) / 86400000);
+    const diffDays = Math.round((effectiveDate() - ref) / 86400000);
     return Math.floor(diffDays / 7);
   }
 
@@ -468,10 +488,14 @@
   async function loadSchedule({ notify = false, ignoreDraft = false } = {}) {
     setStatus("loading");
     try {
-      const [scheduleRaw, overridesRaw] = await Promise.all([
+      const [scheduleRaw, overridesRaw, notesRaw] = await Promise.all([
         fetchJson(DATA_URL),
         fetchJson(OVERRIDES_URL).catch((error) => {
           console.warn("overrides.json не загружен, работаем без замен:", error);
+          return null;
+        }),
+        fetchJson(NOTES_URL).catch((error) => {
+          console.warn("notes.json не загружен, конспекты недоступны:", error);
           return null;
         }),
       ]);
@@ -480,6 +504,7 @@
       const parsedOverrides = normalizeOverrides(overridesRaw);
       overrides = parsedOverrides.byDate;
       weeklyExtras = parsedOverrides.weeklyExtras || extrasFromSchedule(data);
+      notes = normalizeNotes(notesRaw);
       subjectIndex = null;
       viewWeek = currentWeekNumber();
 
@@ -548,6 +573,41 @@
     refs.nowNext.textContent = next;
   }
 
+  function setTomorrow(text) {
+    if (!refs.nowTomorrow) return;
+    refs.nowTomorrow.textContent = text || "";
+    refs.nowTomorrow.hidden = !text;
+  }
+
+  function dayNameFor(date) {
+    const index = dayIndexForDate(date);
+    return index < 0 ? "Воскресенье" : DAYS[index].full;
+  }
+
+  function dayTitleFor(date) {
+    return `${dayNameFor(date)}, ${formatDay(date)}`;
+  }
+
+  function subjectsLine(pairs) {
+    return pairs
+      .slice()
+      .sort((a, b) => a.n - b.n)
+      .map((pair) => `${pair.n}. ${pair.subject}`)
+      .join(" · ");
+  }
+
+  function tomorrowLine(date) {
+    const plan = planForDate(date);
+    const head = `Завтра: ${dayTitleFor(date)}`;
+    if (!plan.pairs.length) {
+      return plan.override
+        ? `${head} · пар нет${plan.override.note ? ` (${plan.override.note})` : ""}`
+        : `${head} · пар нет`;
+    }
+    const suffix = plan.override ? " · замена" : "";
+    return `${head} · ${subjectsLine(plan.pairs)}${suffix}`;
+  }
+
   function todayInfo(date, plan) {
     if (dayIndexForDate(date) < 0) return { kind: "dayoff" };
 
@@ -570,18 +630,56 @@
     if (!data) {
       refs.nowCard.hidden = true;
       refs.overrideChip.hidden = true;
+      setTomorrow("");
       return;
     }
 
-    const today = startOfToday();
-    const plan = planForDate(today);
+    const real = startOfToday();
+    const effective = effectiveDate();
+    const rolled = !isSameDay(real, effective);
+    const plan = planForDate(effective);
     const isOverride = Boolean(plan.override);
-    const state = todayInfo(today, plan);
 
     refs.nowCard.hidden = false;
     refs.overrideChip.hidden = !isOverride;
+    refs.overrideChip.textContent = rolled ? "Завтра замена" : "Сегодня замена";
     refs.nowCard.classList.toggle("is-override", isOverride);
+
+    /* После 15:00 показываем уже следующий день — его пары и есть «завтра». */
+    if (rolled) {
+      const pairs = plan.pairs.slice().sort((a, b) => a.n - b.n);
+      refs.nowCard.classList.remove("is-live");
+      setTomorrow("");
+
+      if (!pairs.length) {
+        setNow(
+          "Завтра",
+          dayTitleFor(effective),
+          isOverride
+            ? plan.override.note || "Пары отменены"
+            : dayNameFor(effective) === "Воскресенье"
+              ? "Воскресенье — занятий нет"
+              : "Пар нет",
+          ""
+        );
+        return;
+      }
+
+      const first = parseRange(pairs[0].time);
+      const last = parseRange(pairs[pairs.length - 1].time);
+      const meta = [
+        `${pairs.length} ${pairs.length === 1 ? "пара" : pairs.length < 5 ? "пары" : "пар"}`,
+        first ? `с ${formatMinutes(first.start)}` : "",
+        last ? `до ${formatMinutes(last.end)}` : "",
+      ].filter(Boolean);
+
+      setNow("Завтра", dayTitleFor(effective), meta.join(" · "), subjectsLine(pairs));
+      return;
+    }
+
+    const state = todayInfo(real, plan);
     refs.nowCard.classList.toggle("is-live", state.kind === "normal" && Boolean(state.current));
+    setTomorrow(tomorrowLine(addDays(real, 1)));
 
     if (state.kind === "dayoff") {
       setNow("Сегодня", "Воскресенье", "Занятий нет", "");
@@ -641,6 +739,106 @@
     );
   }
 
+  /* ---------- Конспекты ---------- */
+  function normalizeNotes(raw) {
+    const result = {};
+    if (!raw || typeof raw !== "object") return result;
+    const source = raw.subjects && typeof raw.subjects === "object" ? raw.subjects : raw;
+    Object.entries(source).forEach(([name, value]) => {
+      if (!value || typeof value !== "object") return;
+      const items = (Array.isArray(value.items) ? value.items : [])
+        .map((item, index) => ({
+          id: String((item && item.id) || `${name}-${index + 1}`),
+          title: String((item && (item.title || item.topic)) || `Конспект ${index + 1}`),
+          note: String((item && item.note) || ""),
+          due: String((item && item.due) || ""),
+        }))
+        .filter((item) => item.title);
+      result[String(name)] = {
+        teacher: String(value.teacher || ""),
+        items,
+      };
+    });
+    return result;
+  }
+
+  function notesEntryFor(pair) {
+    if (!pair || !pair.subject) return null;
+    const subject = normalizeSubject(pair.subject);
+    const teacher = normalizeSubject(pair.teacher);
+
+    for (const [name, entry] of Object.entries(notes)) {
+      const key = normalizeSubject(name);
+      if (!entry.items.length) continue;
+      if (key === subject) return { name, entry };
+      if (key && subject.startsWith(key)) return { name, entry };
+      if (key && key.startsWith(subject)) return { name, entry };
+      if (entry.teacher && teacher && normalizeSubject(entry.teacher) && teacher.includes(normalizeSubject(entry.teacher))) {
+        return { name, entry };
+      }
+    }
+    return null;
+  }
+
+  function readDoneNotes() {
+    try {
+      const raw = localStorage.getItem(NOTES_DONE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(list) ? list : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function writeDoneNotes(set) {
+    try {
+      localStorage.setItem(NOTES_DONE_KEY, JSON.stringify([...set]));
+    } catch {
+      /* приватный режим */
+    }
+  }
+
+  function openNotes(name) {
+    const entry = notes[name];
+    if (!entry) return;
+
+    refs.notesTitle.textContent = `Конспекты — ${name}`;
+    refs.notesSub.textContent = [
+      entry.teacher,
+      `${entry.items.length} ${entry.items.length === 1 ? "конспект" : "конспекта"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    const done = readDoneNotes();
+    refs.notesList.innerHTML = entry.items
+      .map((item) => {
+        const checked = done.has(item.id) ? " checked" : "";
+        const meta = [item.due ? `сдать ${esc(item.due)}` : "", item.note ? esc(item.note) : ""]
+          .filter(Boolean)
+          .join(" · ");
+        return `
+          <li class="note-item${checked ? " is-done" : ""}">
+            <label>
+              <input type="checkbox" data-note-id="${esc(item.id)}"${checked}>
+              <span class="note-title">${esc(item.title)}</span>
+            </label>
+            ${meta ? `<span class="note-meta">${meta}</span>` : ""}
+          </li>`;
+      })
+      .join("");
+
+    if (typeof refs.notesDialog.showModal === "function") refs.notesDialog.showModal();
+    else refs.notesDialog.setAttribute("open", "");
+  }
+
+  function toggleNoteDone(id, checked) {
+    const done = readDoneNotes();
+    if (checked) done.add(id);
+    else done.delete(id);
+    writeDoneNotes(done);
+  }
+
   /* ---------- Отрисовка ---------- */
   function pairHtml(dateISO, item, index, editable) {
     const alt = item.alt && item.alt.subject ? item.alt : null;
@@ -656,6 +854,13 @@
         </div>`
       : "";
 
+    const notesEntry = notesEntryFor(item);
+    const notesButton = notesEntry
+      ? `<button class="notes-btn" type="button" data-act="notes" data-notes="${esc(notesEntry.name)}">
+            <span aria-hidden="true">📄</span> Конспекты · ${notesEntry.entry.items.length}
+          </button>`
+      : "";
+
     return `
       <li class="pair">
         <span class="pair-num">${esc(item.n)}</span>
@@ -667,6 +872,7 @@
             ${item.teacher ? `<span class="pair-teacher">${esc(item.teacher)}</span>` : ""}
           </p>
           ${altText ? `<p class="pair-alt">${altText}</p>` : ""}
+          ${notesButton}
         </div>
         ${actions}
       </li>`;
@@ -693,7 +899,9 @@
     const date = addDays(monday, index);
     const iso = isoOf(date);
     const plan = planForDate(date);
-    const isToday = viewWeek === currentWeekNumber() && isSameDay(date, startOfToday());
+    const effective = effectiveDate();
+    const isCurrent = viewWeek === currentWeekNumber() && isSameDay(date, effective);
+    const dayTag = isCurrent ? (isSameDay(date, startOfToday()) ? "сегодня" : "завтра") : "";
     const editable = isAdmin && editMode;
 
     const extras = plan.extras
@@ -737,9 +945,9 @@
       : "";
 
     return `
-      <article class="day${isToday ? " is-today" : ""}${plan.override ? " is-override" : ""}" data-day="${day.key}">
+      <article class="day${isCurrent ? " is-today" : ""}${plan.override ? " is-override" : ""}" data-day="${day.key}">
         <header class="day-head">
-          <h2>${day.full}${isToday ? '<span class="today-tag">сегодня</span>' : ""}${
+          <h2>${day.full}${dayTag ? `<span class="today-tag">${dayTag}</span>` : ""}${
             plan.override ? '<span class="override-tag">замена</span>' : ""
           }</h2>
           <span class="day-date">${formatDay(date)}</span>
@@ -1495,9 +1703,18 @@
 
   refs.grid.addEventListener("click", (event) => {
     const button = event.target.closest("[data-act]");
-    if (!button || !isAdmin) return;
+    if (!button) return;
 
     const act = button.dataset.act;
+
+    // Конспекты доступны всем, а не только администратору
+    if (act === "notes") {
+      openNotes(button.dataset.notes);
+      return;
+    }
+
+    if (!isAdmin) return;
+
     const kind = button.dataset.kind;
     const dateISO = button.dataset.date;
     const index = button.dataset.idx === undefined ? -1 : Number(button.dataset.idx);
@@ -1509,6 +1726,27 @@
     else if (act === "clear-override") clearOverride(dateISO);
     else if (act === "edit-note") editOverrideNote(dateISO);
   });
+
+  if (refs.notesClose) {
+    refs.notesClose.addEventListener("click", () => {
+      if (typeof refs.notesDialog.close === "function") refs.notesDialog.close();
+      else refs.notesDialog.removeAttribute("open");
+    });
+  }
+
+  if (refs.notesDialog) {
+    refs.notesDialog.addEventListener("change", (event) => {
+      const input = event.target.closest("[data-note-id]");
+      if (!input) return;
+      toggleNoteDone(input.dataset.noteId, input.checked);
+      const item = input.closest(".note-item");
+      if (item) item.classList.toggle("is-done", input.checked);
+    });
+
+    refs.notesDialog.addEventListener("click", (event) => {
+      if (event.target === refs.notesDialog) refs.notesDialog.close();
+    });
+  }
 
   refs.editorForm.addEventListener("submit", (event) => {
     event.preventDefault();

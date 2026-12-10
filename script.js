@@ -8,6 +8,7 @@
   const ADMIN_KEY = "schedule-185es:admin";
   const DRAFT_KEY = "schedule-185es:draft-v1";
   const NOTES_DONE_KEY = "schedule-185es:notes-done";
+  const THEME_KEY = "schedule-185es:theme";
   const DAY_ROLLOVER_MINUTES = 15 * 60; // в 15:00 сайт переключается на следующий день
   const MONTHS = [
     "января", "февраля", "марта", "апреля", "мая", "июня",
@@ -44,15 +45,20 @@
     notesDialog: $("#notesDialog"),
     notesTitle: $("#notesTitle"),
     notesSub: $("#notesSub"),
+    notesIntro: $("#notesIntro"),
     notesList: $("#notesList"),
     notesClose: $("#notesClose"),
     hint: $("#hint"),
+    themeToggle: $("#themeToggle"),
+    themeIcon: $("#themeIcon"),
+    themeLabel: $("#themeLabel"),
     editToggle: $("#editToggle"),
     editLabel: $("#editLabel"),
     loadState: $("#loadState"),
     loadStateText: $("#loadStateText"),
     retryBtn: $("#retryBtn"),
     adminStatus: $("#adminStatus"),
+    adminHint: $("#adminHint"),
     editor: $("#editor"),
     editorForm: $("#editorForm"),
     editorTitle: $("#editorTitle"),
@@ -82,6 +88,8 @@
   let isAdmin = false;
   let dirtyBase = false;
   let dirtyOverrides = false;
+  let pendingBase = false;
+  let pendingOverrides = false;
   let downloaded = false;
   let hasDraft = false;
   let toastTimer = 0;
@@ -108,6 +116,47 @@
   }
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
+
+  /* ---------- Тема ---------- */
+  function currentTheme() {
+    return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  }
+
+  function applyTheme(theme, { persist = false } = {}) {
+    const value = theme === "light" ? "light" : "dark";
+    const dark = value === "dark";
+    document.documentElement.setAttribute("data-theme", value);
+
+    if (refs.themeIcon) refs.themeIcon.textContent = dark ? "☾" : "☀";
+    if (refs.themeLabel) refs.themeLabel.textContent = dark ? "Тёмная" : "Светлая";
+    if (refs.themeToggle) {
+      refs.themeToggle.setAttribute("aria-pressed", String(dark));
+      refs.themeToggle.setAttribute(
+        "aria-label",
+        dark ? "Тёмная тема включена. Переключить на светлую" : "Светлая тема включена. Переключить на тёмную"
+      );
+      refs.themeToggle.title = dark ? "Переключить на светлую тему" : "Переключить на тёмную тему";
+    }
+
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", dark ? "#080d13" : "#eaf6ff");
+
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_KEY, value);
+      } catch {
+        /* приватный режим */
+      }
+    }
+  }
+
+  applyTheme(currentTheme());
+
+  if (refs.themeToggle) {
+    refs.themeToggle.addEventListener("click", () => {
+      applyTheme(currentTheme() === "dark" ? "light" : "dark", { persist: true });
+    });
+  }
 
   /* ---------- Нормализация ---------- */
   function normalizePair(raw) {
@@ -483,6 +532,9 @@
     subjectIndex = null;
     viewWeek = currentWeekNumber();
     hasDraft = true;
+    /* В черновике лежат и расписание, и замены — оба файла ещё не скачаны. */
+    pendingBase = true;
+    pendingOverrides = true;
   }
 
   async function loadSchedule({ notify = false, ignoreDraft = false } = {}) {
@@ -509,6 +561,8 @@
       viewWeek = currentWeekNumber();
 
       hasDraft = false;
+      pendingBase = false;
+      pendingOverrides = false;
       let draftApplied = false;
       if (isAdmin && !ignoreDraft) {
         const draft = readDraft();
@@ -755,18 +809,25 @@
         }))
         .filter((item) => item.title);
       result[String(name)] = {
+        label: String(value.label || ""),
+        kind: String(value.kind || ""),
         teacher: String(value.teacher || ""),
         deadline: String(value.deadline || ""),
+        intro: String(value.intro || ""),
         items,
       };
     });
     return result;
   }
 
+  function isProjectEntry(entry) {
+    if (!entry) return false;
+    return entry.kind === "project" || entry.label === "Проект" || entry.label === "Темы проекта";
+  }
+
   function notesEntryFor(pair) {
     if (!pair || !pair.subject) return null;
     const subject = normalizeSubject(pair.subject);
-    const teacher = normalizeSubject(pair.teacher);
 
     for (const [name, entry] of Object.entries(notes)) {
       const key = normalizeSubject(name);
@@ -774,9 +835,6 @@
       if (key === subject) return { name, entry };
       if (key && subject.startsWith(key)) return { name, entry };
       if (key && key.startsWith(subject)) return { name, entry };
-      if (entry.teacher && teacher && normalizeSubject(entry.teacher) && teacher.includes(normalizeSubject(entry.teacher))) {
-        return { name, entry };
-      }
     }
     return null;
   }
@@ -799,18 +857,36 @@
     }
   }
 
+  function plural(count, one, few, many) {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+    return many;
+  }
+
   function openNotes(name) {
     const entry = notes[name];
     if (!entry) return;
 
-    refs.notesTitle.textContent = `Конспекты — ${name}`;
+    refs.notesTitle.textContent = `${entry.label || "Конспекты"} — ${name}`;
+    const total = entry.items.length;
+    const countText = isProjectEntry(entry)
+      ? `${total} ${plural(total, "слайд", "слайда", "слайдов")}`
+      : `${total} ${plural(total, "конспект", "конспекта", "конспектов")}`;
+
     refs.notesSub.textContent = [
       entry.deadline ? entry.deadline : "",
       entry.teacher,
-      `${entry.items.length} ${entry.items.length === 1 ? "конспект" : entry.items.length < 5 ? "конспекта" : "конспектов"}`,
+      countText,
     ]
       .filter(Boolean)
       .join(" · ");
+
+    if (refs.notesIntro) {
+      refs.notesIntro.textContent = entry.intro || "";
+      refs.notesIntro.hidden = !entry.intro;
+    }
 
     const done = readDoneNotes();
     refs.notesList.innerHTML = entry.items
@@ -857,10 +933,19 @@
       : "";
 
     const notesEntry = notesEntryFor(item);
+    const isProject = Boolean(notesEntry && isProjectEntry(notesEntry.entry));
     const notesButton = notesEntry
-      ? `<button class="notes-btn" type="button" data-act="notes" data-notes="${esc(notesEntry.name)}">
-            <span aria-hidden="true">📄</span> Конспекты · ${notesEntry.entry.items.length}
+      ? `<button class="notes-btn${isProject ? " notes-btn-project" : ""}" type="button" data-act="notes" data-notes="${esc(notesEntry.name)}">
+            <span aria-hidden="true">${isProject ? "🎬" : "📄"}</span> ${esc(notesEntry.entry.label || "Конспекты")} · ${notesEntry.entry.items.length}
           </button>`
+      : "";
+    const notesMeta = [];
+    if (notesEntry) {
+      if (!isProject && notesEntry.entry.teacher) notesMeta.push(notesEntry.entry.teacher);
+      if (notesEntry.entry.deadline) notesMeta.push(notesEntry.entry.deadline);
+    }
+    const notesDeadline = notesMeta.length
+      ? `<p class="notes-deadline">${esc(notesMeta.join(" · "))}</p>`
       : "";
 
     return `
@@ -875,6 +960,7 @@
           </p>
           ${altText ? `<p class="pair-alt">${altText}</p>` : ""}
           ${notesButton}
+          ${notesDeadline}
         </div>
         ${actions}
       </li>`;
@@ -958,6 +1044,7 @@
         ${note}
         <ol class="pairs">${pairs}</ol>
         ${emptyPairs}
+        <div class="day-filler" aria-hidden="true"></div>
         ${addRow}
       </article>`;
   }
@@ -968,15 +1055,43 @@
     const changed = [];
     if (dirtyBase) changed.push("расписание");
     if (dirtyOverrides) changed.push("замены");
+
+    const pending = [];
+    if (pendingBase) pending.push("schedule.json");
+    if (pendingOverrides) pending.push("overrides.json");
+
     refs.adminStatus.textContent = changed.length
       ? `не сохранено: ${changed.join(", ")}`
-      : downloaded
-        ? "файлы скачаны — замените их в репозитории"
-        : hasDraft
-          ? "черновик сохранён в браузере"
-          : "данные из файлов";
-    refs.adminStatus.classList.toggle("is-dirty", changed.length > 0);
+      : pending.length
+        ? `нужно скачать: ${pending.join(", ")}`
+        : downloaded
+          ? "файлы скачаны — замените их в репозитории"
+          : hasDraft
+            ? "черновик сохранён в браузере"
+            : "данные из файлов";
+    refs.adminStatus.classList.toggle("is-dirty", changed.length > 0 || pending.length > 0);
     if (refs.draftChip) refs.draftChip.hidden = !(hasDraft && isAdmin);
+
+    if (refs.adminHint) {
+      const what = [];
+      if (pendingBase) what.push("расписание");
+      if (pendingOverrides) what.push("замены и внеурочку");
+
+      if (pending.length) {
+        const buttons = pending.map((file) => `«Скачать ${file}»`).join(" и ");
+        refs.adminHint.textContent = `Вы изменили ${what.join(", ")} — нажмите ${buttons}, чтобы обновить сайт на GitHub.`;
+        refs.adminHint.hidden = false;
+        refs.adminHint.classList.remove("is-ok");
+      } else if (downloaded) {
+        refs.adminHint.textContent = "Файлы скачаны — замените их в репозитории и сделайте commit.";
+        refs.adminHint.hidden = false;
+        refs.adminHint.classList.add("is-ok");
+      } else {
+        refs.adminHint.textContent = "";
+        refs.adminHint.hidden = true;
+        refs.adminHint.classList.remove("is-ok");
+      }
+    }
   }
 
   function render() {
@@ -1071,9 +1186,12 @@
   });
 
   function markDirty(kind = "base") {
-    if (kind === "overrides") dirtyOverrides = true;
-    else {
+    if (kind === "overrides") {
+      dirtyOverrides = true;
+      pendingOverrides = true;
+    } else {
       dirtyBase = true;
+      pendingBase = true;
       subjectIndex = null;
     }
     downloaded = false;
@@ -1138,8 +1256,8 @@
     "литр": "литература",
     "лит": "литература",
     "литература": "литература",
-    "инфа": "информатика",
-    "информатика": "информатика",
+    "инфа": "основы проектной деятельности",
+    "информатика": "основы проектной деятельности",
     "ист": "история",
     "история": "история",
     "физра": "физическая культура",
@@ -1560,7 +1678,8 @@
     if (!data) return;
     downloadBlob(exportPayload(), "schedule.json");
     dirtyBase = false;
-    downloaded = true;
+    pendingBase = false;
+    downloaded = !pendingBase && !pendingOverrides;
     updateAdminUi();
     showToast("schedule.json скачан — замените файл в репозитории");
   }
@@ -1569,7 +1688,8 @@
     if (!data) return;
     downloadBlob(exportOverridesPayload(), "overrides.json");
     dirtyOverrides = false;
-    downloaded = true;
+    pendingOverrides = false;
+    downloaded = !pendingBase && !pendingOverrides;
     updateAdminUi();
     showToast("overrides.json скачан — замените файл в репозитории");
   }
@@ -1664,6 +1784,8 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     dirtyBase = false;
     dirtyOverrides = false;
+    pendingBase = false;
+    pendingOverrides = false;
     downloaded = true;
     updateAdminUi();
     showToast("ZIP с двумя JSON скачан — распакуйте перед загрузкой на GitHub");

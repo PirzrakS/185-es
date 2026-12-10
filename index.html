@@ -1,37 +1,39 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Расписание</title>
   <meta name="description" content="Расписание занятий группы: пары, внеурочка, чередование недель.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='26' fill='%234f46e5'/%3E%3Ctext x='50' y='66' font-family='Segoe UI,Arial' font-size='42' font-weight='700' fill='white' text-anchor='middle'%3E185%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#080d13">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    (function () {
+      var theme = "dark";
+      try {
+        if (localStorage.getItem("schedule-185es:theme") === "light") theme = "light";
+      } catch (error) {
+        theme = "dark";
+      }
+      document.documentElement.setAttribute("data-theme", theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", theme === "light" ? "#eaf6ff" : "#080d13");
+    })();
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='26' fill='%230d4f7d'/%3E%3Ctext x='50' y='66' font-family='Segoe UI,Arial' font-size='42' font-weight='700' fill='%23eaf6ff' text-anchor='middle'%3E185%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <div class="bg" id="bg" aria-hidden="true">
-    <div class="bg-gradient"></div>
-    <div class="orbs" id="orbs">
-      <span class="orb orb-1"></span>
-      <span class="orb orb-2"></span>
-      <span class="orb orb-3"></span>
-      <span class="orb orb-4"></span>
-      <span class="orb orb-5"></span>
-      <span class="orb orb-6"></span>
-      <span class="orb orb-7"></span>
-    </div>
-    <div class="particles">
-      <span class="particle"></span>
-      <span class="particle"></span>
-      <span class="particle"></span>
-      <span class="particle"></span>
-      <span class="particle"></span>
-      <span class="particle"></span>
-      <span class="particle"></span>
-      <span class="particle"></span>
-    </div>
-    <div class="bg-grain"></div>
+    <div class="sky"></div>
+    <div class="glow glow-sun"></div>
+    <div class="glow glow-frost"></div>
+    <span class="deco-flake deco-flake-1">❄</span>
+    <span class="deco-flake deco-flake-2">❄</span>
+    <div class="vignette"></div>
   </div>
+
+  <canvas class="snow" id="snow" hidden aria-hidden="true"></canvas>
 
   <a class="skip-link" href="#grid">К расписанию</a>
 
@@ -49,6 +51,11 @@
         <button class="week-btn" type="button" role="tab" data-week="1" aria-selected="true" aria-controls="grid">1 неделя</button>
         <button class="week-btn" type="button" role="tab" data-week="2" aria-selected="false" aria-controls="grid">2 неделя</button>
       </div>
+
+      <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="true" aria-label="Тёмная тема включена. Переключить на светлую">
+        <span class="theme-icon" id="themeIcon" aria-hidden="true">☾</span>
+        <span class="theme-label" id="themeLabel">Тёмная</span>
+      </button>
 
       <button class="btn btn-ghost" id="editToggle" type="button" aria-pressed="false">
         <span class="edit-icon" aria-hidden="true">✎</span>
@@ -99,8 +106,13 @@
       <button class="btn btn-small" id="resetBtn" type="button">Вернуть из файла</button>
       <button class="btn btn-small btn-ghost" id="exitAdmin" type="button">Выйти</button>
       <span class="admin-status" id="adminStatus"></span>
+      <p class="admin-hint" id="adminHint" hidden></p>
     </section>
   </main>
+
+  <footer class="footer wrap">
+    <p>Группа 185 ЭС · зимний семестр 2026–2027</p>
+  </footer>
 
   <dialog class="editor" id="editor" aria-labelledby="editorTitle">
     <form class="editor-form" id="editorForm" method="dialog">
@@ -159,6 +171,7 @@
     <div class="notes-inner">
       <h2 id="notesTitle">Конспекты</h2>
       <p class="notes-sub" id="notesSub"></p>
+      <p class="notes-intro" id="notesIntro" hidden></p>
       <ol class="notes-list" id="notesList"></ol>
       <p class="notes-hint">Отмечайте готовые — галочки сохраняются в этом браузере.</p>
       <button class="btn btn-primary" id="notesClose" type="button">Закрыть</button>
@@ -167,6 +180,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="./snow.js" defer></script>
   <script src="./script.js" defer></script>
 </body>
 </html>

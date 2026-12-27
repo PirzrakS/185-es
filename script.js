@@ -50,6 +50,7 @@
     notesHint: $("#notesHint"),
     notesAdmin: $("#notesAdmin"),
     notesForm: $("#notesAdmin"),
+    notesSubject: $("#notesSubject"),
     noteTitle: $("#noteTitle"),
     noteNote: $("#noteNote"),
     noteDue: $("#noteDue"),
@@ -959,11 +960,53 @@
     };
   }
 
+  /* Все предметы из расписания, замен и уже созданных конспектов. */
+  function collectNoteSubjects() {
+    const names = new Set(Object.keys(notes));
+    if (data && data.weeks) {
+      ["1", "2"].forEach((week) => {
+        DAYS.forEach((day) => {
+          const info = data.weeks[week] && data.weeks[week][day.key];
+          if (!info) return;
+          info.pairs.forEach((pair) => {
+            if (pair.subject) names.add(pair.subject);
+          });
+        });
+      });
+    }
+    Object.values(overrides).forEach((item) => {
+      (item.pairs || []).forEach((pair) => {
+        if (pair.subject) names.add(pair.subject);
+      });
+    });
+    return [...names].sort((a, b) => a.localeCompare(b, "ru"));
+  }
+
+  function teacherForSubject(subject) {
+    if (!data) return "";
+    const index = getSubjectIndex();
+    const entry = index.get(normalizeSubject(subject));
+    return entry ? pickMost(entry.teachers) : "";
+  }
+
   function renderNotesDialog(name) {
     if (!name) return;
     activeNotesName = name;
     const entry = entryForDialog(name);
     const editing = isAdmin;
+
+    if (refs.notesSubject) {
+      const subjects = collectNoteSubjects();
+      if (!subjects.includes(name)) subjects.push(name);
+      refs.notesSubject.innerHTML = subjects
+        .map((subject) => {
+          const count = notes[subject] && notes[subject].items ? notes[subject].items.length : 0;
+          const suffix = count ? ` · ${count}` : "";
+          return `<option value="${esc(subject)}">${esc(subject + suffix)}</option>`;
+        })
+        .join("");
+      refs.notesSubject.value = name;
+    }
 
     refs.notesTitle.textContent = `${entry.label || "Конспекты"} — ${name}`;
     const total = entry.items.length;
@@ -1018,7 +1061,7 @@
 
     if (refs.notesHint) {
       refs.notesHint.textContent = editing
-        ? "Вы администратор: добавляйте и убирайте конспекты, а в поле «Убрать через» укажите промежуток — тогда конспект исчезнет сам. После правок нажмите «Сохранить» и скачайте notes.json."
+        ? "Вы администратор: выберите предмет, добавляйте и убирайте конспекты, а в поле «Убрать через» укажите промежуток — тогда конспект исчезнет сам. После правок нажмите «Сохранить» и скачайте notes.json."
         : "Отмечайте готовые — галочки сохраняются в этом браузере.";
     }
     if (refs.notesAdmin) refs.notesAdmin.hidden = !editing;
@@ -1026,13 +1069,25 @@
 
   function openNotes(name, teacher = "") {
     pruneExpiredNotes();
-    activeNotesTeacher = teacher || "";
     const key = notesKeyFor(name);
+    activeNotesTeacher = teacher || (notes[key] && notes[key].teacher) || teacherForSubject(key);
     renderNotesDialog(key);
     if (refs.notesList) refs.notesList.scrollTop = 0;
 
     if (typeof refs.notesDialog.showModal === "function") refs.notesDialog.showModal();
     else refs.notesDialog.setAttribute("open", "");
+  }
+
+  function openNotesManager() {
+    if (!isAdmin || !data) return;
+    const subjects = collectNoteSubjects();
+    const withNotes = subjects.find((name) => notes[name] && notes[name].items.length);
+    const first = withNotes || subjects[0] || "";
+    if (!first) {
+      showToast("В расписании пока нет предметов");
+      return;
+    }
+    openNotes(first, teacherForSubject(first));
   }
 
   function toggleNoteDone(id, checked) {
@@ -1327,8 +1382,8 @@
     const editingNow = isAdmin && editMode;
     document.body.classList.toggle("editing", editingNow);
     refs.hint.textContent = editMode
-      ? "Режим редактирования: у пар и внеурочки есть ✎ и ✕. «Заменить день» делает замену на одну дату, «убрать замену» возвращает базовое расписание."
-      : "Вы вошли как администратор: «Редактировать» — правка, «Сохранить» — черновик в браузере, «Скачать JSON» и «Скачать замены» — файлы для репозитория.";
+      ? "Режим редактирования: у пар и внеурочки есть ✎ и ✕, под парами — «Добавить конспект». «Заменить день» делает замену на одну дату, «убрать замену» возвращает базовое расписание."
+      : "Вы вошли как администратор: «Редактировать» — правка пар, «Конспекты» в нижней панели — добавить или убрать конспекты, «Сохранить» — черновик в браузере.";
 
     updateAdminUi();
     renderNow();
@@ -2147,6 +2202,21 @@
       addNoteFromForm();
     });
   }
+
+  if (refs.notesSubject) {
+    refs.notesSubject.addEventListener("change", () => {
+      if (!isAdmin) return;
+      const next = refs.notesSubject.value;
+      activeNotesTeacher = (notes[next] && notes[next].teacher) || teacherForSubject(next);
+      refs.noteTitle.value = "";
+      refs.noteNote.value = "";
+      refs.noteDue.value = "";
+      refs.noteTtl.value = "";
+      renderNotesDialog(next);
+    });
+  }
+
+  $("#manageNotesBtn").addEventListener("click", openNotesManager);
 
   refs.editorForm.addEventListener("submit", (event) => {
     event.preventDefault();

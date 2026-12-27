@@ -97,6 +97,7 @@
       <button class="btn btn-small" id="recalcTimes" type="button">Пересчитать время</button>
       <button class="btn btn-small" id="copyWeek" type="button">Скопировать неделю</button>
       <button class="btn btn-small" id="clearWeek" type="button">Очистить неделю</button>
+      <button class="btn btn-small" id="manageNotesBtn" type="button">Конспекты</button>
       <button class="btn btn-small btn-primary" id="saveBtn" type="button">Сохранить</button>
       <button class="btn btn-small" id="exportBtn" type="button">Скачать schedule.json</button>
       <button class="btn btn-small" id="exportOverridesBtn" type="button">Скачать overrides.json</button>
@@ -177,6 +178,10 @@
       <p class="notes-hint" id="notesHint">Отмечайте готовые — галочки сохраняются в этом браузере.</p>
       <form class="notes-admin" id="notesAdmin" hidden>
         <p class="notes-admin-title">Добавить конспект</p>
+        <label class="field">
+          <span>Предмет</span>
+          <select id="notesSubject"></select>
+        </label>
         <label class="field">
           <span>Что написать</span>
           <input id="noteTitle" type="text" autocomplete="off" placeholder="Например, Местоимения">

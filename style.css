@@ -796,6 +796,17 @@ body.editing .hint { color: var(--accent-ink); }
   transform: translateY(-1px);
 }
 
+.notes-btn-add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--muted);
+}
+.notes-btn-add:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
 .notes-deadline {
   margin-top: 0.28rem;
   color: var(--accent-ink);
@@ -925,7 +936,9 @@ body.editing .pair { border-color: var(--line); }
 /* ---------- Окно конспектов ---------- */
 .notes-dialog {
   width: min(560px, calc(100% - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
   padding: 0;
+  overflow: auto;
   border: 1px solid var(--line-strong);
   border-radius: 26px;
   background: linear-gradient(180deg, #f3faff 0%, #ffffff 16%, #ffffff 100%);
@@ -975,6 +988,7 @@ body.editing .pair { border-color: var(--line); }
 }
 
 .note-item {
+  position: relative;
   display: grid;
   gap: 0.15rem;
   padding: 0.57rem 0.72rem;
@@ -991,6 +1005,38 @@ body.editing .pair { border-color: var(--line); }
   align-items: flex-start;
   gap: 0.55rem;
   cursor: pointer;
+}
+body.is-admin .note-item label { padding-right: 1.8rem; }
+
+.note-del {
+  position: absolute;
+  top: 0.42rem;
+  right: 0.42rem;
+  display: grid;
+  place-items: center;
+  width: 1.55rem;
+  height: 1.55rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.note-del:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: rgba(195, 69, 69, 0.08);
+}
+
+.note-empty {
+  padding: 0.55rem 0.2rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  list-style: none;
 }
 
 .note-item input {
@@ -1016,7 +1062,29 @@ body.editing .pair { border-color: var(--line); }
   margin: 0 0 0.8rem;
   color: var(--muted);
   font-size: 0.75rem;
+  line-height: 1.4;
 }
+
+.notes-admin {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0 0 0.9rem;
+  padding: 0.8rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  background: var(--accent-soft);
+}
+.notes-admin[hidden] { display: none; }
+
+.notes-admin-title {
+  margin: 0;
+  color: var(--accent-ink);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.notes-admin-row { align-items: end; }
+.notes-add-submit { justify-content: center; align-self: end; }
 
 /* ---------- Загрузка ---------- */
 .loadstate {
@@ -1125,7 +1193,8 @@ body.is-admin main { padding-bottom: 8rem; }
 .field { display: grid; gap: 0.25rem; }
 .field > span { color: var(--muted); font-size: 0.77rem; font-weight: 700; }
 
-.field input {
+.field input,
+.field select {
   width: 100%;
   padding: 0.57rem 0.72rem;
   border: 1px solid var(--line);
@@ -1136,7 +1205,8 @@ body.is-admin main { padding-bottom: 8rem; }
   font-size: 0.91rem;
   box-shadow: inset 0 1px 2px rgba(30, 73, 108, 0.04);
 }
-.field input:focus {
+.field input:focus,
+.field select:focus {
   outline: 3px solid rgba(26, 111, 168, 0.18);
   outline-offset: 1px;
   border-color: var(--accent);
@@ -1440,11 +1510,15 @@ body.is-admin .footer { display: none; }
   box-shadow: 0 22px 56px rgba(0, 0, 0, 0.56);
 }
 
-[data-theme="dark"] .field input {
+[data-theme="dark"] .field input,
+[data-theme="dark"] .field select {
   background: rgba(15, 27, 39, 0.92);
   border-color: var(--line);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
 }
+[data-theme="dark"] .field select option { background: #0f1b27; color: var(--ink); }
+[data-theme="dark"] .notes-btn-add { background: transparent; }
+[data-theme="dark"] .note-del:hover { background: rgba(240, 138, 138, 0.12); }
 
 [data-theme="dark"] .alt-block { background: rgba(15, 27, 39, 0.66); }
 

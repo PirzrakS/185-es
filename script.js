@@ -47,6 +47,14 @@
     notesSub: $("#notesSub"),
     notesIntro: $("#notesIntro"),
     notesList: $("#notesList"),
+    notesHint: $("#notesHint"),
+    notesAdmin: $("#notesAdmin"),
+    notesForm: $("#notesAdmin"),
+    noteTitle: $("#noteTitle"),
+    noteNote: $("#noteNote"),
+    noteDue: $("#noteDue"),
+    noteTtl: $("#noteTtl"),
+    noteUnit: $("#noteUnit"),
     notesClose: $("#notesClose"),
     hint: $("#hint"),
     themeToggle: $("#themeToggle"),
@@ -88,11 +96,15 @@
   let isAdmin = false;
   let dirtyBase = false;
   let dirtyOverrides = false;
+  let dirtyNotes = false;
   let pendingBase = false;
   let pendingOverrides = false;
+  let pendingNotes = false;
   let downloaded = false;
   let hasDraft = false;
   let toastTimer = 0;
+  let activeNotesName = null;
+  let activeNotesTeacher = "";
 
   /* ---------- Утилиты ---------- */
   function esc(value) {
@@ -529,12 +541,14 @@
     const parsed = normalizeOverrides(draft.overrides);
     overrides = parsed.byDate;
     weeklyExtras = parsed.weeklyExtras || extrasFromSchedule(data);
+    if (draft.notes) notes = normalizeNotes(draft.notes);
     subjectIndex = null;
     viewWeek = currentWeekNumber();
     hasDraft = true;
-    /* В черновике лежат и расписание, и замены — оба файла ещё не скачаны. */
+    /* В черновике лежат расписание, замены и конспекты — файлы ещё не скачаны. */
     pendingBase = true;
     pendingOverrides = true;
+    pendingNotes = Boolean(draft.notes);
   }
 
   async function loadSchedule({ notify = false, ignoreDraft = false } = {}) {
@@ -563,6 +577,7 @@
       hasDraft = false;
       pendingBase = false;
       pendingOverrides = false;
+      pendingNotes = false;
       let draftApplied = false;
       if (isAdmin && !ignoreDraft) {
         const draft = readDraft();
@@ -579,6 +594,7 @@
 
       dirtyBase = false;
       dirtyOverrides = false;
+      dirtyNotes = false;
       downloaded = false;
       applyMeta();
       setStatus("ready");
@@ -594,6 +610,7 @@
             applyDraft(draft);
             dirtyBase = false;
             dirtyOverrides = false;
+            dirtyNotes = false;
             applyMeta();
             setStatus("ready");
             render();
@@ -606,6 +623,7 @@
       }
       data = null;
       overrides = {};
+      notes = {};
       hasDraft = false;
       setStatus("error", error);
     }
@@ -794,6 +812,46 @@
   }
 
   /* ---------- Конспекты ---------- */
+  const NOTE_TTL_UNITS = {
+    minute: 60 * 1000,
+    hour: 60 * 60 * 1000,
+    day: 24 * 60 * 60 * 1000,
+    week: 7 * 24 * 60 * 60 * 1000,
+  };
+
+  function normalizeExpiresAt(value) {
+    if (value == null || value === "") return "";
+    const ms = typeof value === "number" ? value : Date.parse(String(value));
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
+  }
+
+  function noteExpired(item) {
+    if (!item || !item.expiresAt) return false;
+    const ms = Date.parse(item.expiresAt);
+    return Number.isFinite(ms) && ms <= Date.now();
+  }
+
+  /* Убирает из объекта конспектов истёкшие пункты и опустевшие предметы. */
+  function pruneExpiredNotes(target = notes) {
+    let changed = false;
+    Object.keys(target).forEach((name) => {
+      const entry = target[name];
+      if (!entry || !Array.isArray(entry.items)) {
+        delete target[name];
+        changed = true;
+        return;
+      }
+      const before = entry.items.length;
+      entry.items = entry.items.filter((item) => !noteExpired(item));
+      if (entry.items.length !== before) changed = true;
+      if (!entry.items.length) {
+        delete target[name];
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
   function normalizeNotes(raw) {
     const result = {};
     if (!raw || typeof raw !== "object") return result;
@@ -806,6 +864,7 @@
           title: String((item && (item.title || item.topic)) || `Конспект ${index + 1}`),
           note: String((item && item.note) || ""),
           due: String((item && item.due) || ""),
+          expiresAt: normalizeExpiresAt(item && item.expiresAt),
         }))
         .filter((item) => item.title);
       result[String(name)] = {
@@ -817,6 +876,7 @@
         items,
       };
     });
+    pruneExpiredNotes(result);
     return result;
   }
 
@@ -825,18 +885,29 @@
     return entry.kind === "project" || entry.label === "Проект" || entry.label === "Темы проекта";
   }
 
+  function notesKeyFor(subject) {
+    const name = String(subject || "");
+    if (notes[name]) return name;
+    const wanted = normalizeSubject(name);
+    if (!wanted) return name;
+
+    for (const [key, entry] of Object.entries(notes)) {
+      if (!entry.items.length) continue;
+      const normalizedKey = normalizeSubject(key);
+      if (!normalizedKey) continue;
+      if (normalizedKey === wanted) return key;
+      if (wanted.startsWith(normalizedKey)) return key;
+      if (normalizedKey.startsWith(wanted)) return key;
+    }
+    return name;
+  }
+
   function notesEntryFor(pair) {
     if (!pair || !pair.subject) return null;
-    const subject = normalizeSubject(pair.subject);
-
-    for (const [name, entry] of Object.entries(notes)) {
-      const key = normalizeSubject(name);
-      if (!entry.items.length) continue;
-      if (key === subject) return { name, entry };
-      if (key && subject.startsWith(key)) return { name, entry };
-      if (key && key.startsWith(subject)) return { name, entry };
-    }
-    return null;
+    const name = notesKeyFor(pair.subject);
+    const entry = notes[name];
+    if (!entry || !entry.items.length) return null;
+    return { name, entry };
   }
 
   function readDoneNotes() {
@@ -865,9 +936,34 @@
     return many;
   }
 
-  function openNotes(name) {
-    const entry = notes[name];
-    if (!entry) return;
+  function formatExpires(iso) {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    const dd = String(date.getDate()).padStart(2, "0");
+    const mm = String(date.getMonth() + 1).padStart(2, "0");
+    const hh = String(date.getHours()).padStart(2, "0");
+    const min = String(date.getMinutes()).padStart(2, "0");
+    const year = date.getFullYear() === new Date().getFullYear() ? "" : `.${date.getFullYear()}`;
+    return `${dd}.${mm}${year} ${hh}:${min}`;
+  }
+
+  function entryForDialog(name) {
+    return notes[name] || {
+      label: "",
+      kind: "",
+      teacher: activeNotesTeacher || "",
+      deadline: "",
+      intro: "",
+      items: [],
+    };
+  }
+
+  function renderNotesDialog(name) {
+    if (!name) return;
+    activeNotesName = name;
+    const entry = entryForDialog(name);
+    const editing = isAdmin;
 
     refs.notesTitle.textContent = `${entry.label || "Конспекты"} — ${name}`;
     const total = entry.items.length;
@@ -888,23 +984,52 @@
       refs.notesIntro.hidden = !entry.intro;
     }
 
-    const done = readDoneNotes();
-    refs.notesList.innerHTML = entry.items
-      .map((item) => {
-        const checked = done.has(item.id) ? " checked" : "";
-        const meta = [item.due ? `сдать ${esc(item.due)}` : "", item.note ? esc(item.note) : ""]
-          .filter(Boolean)
-          .join(" · ");
-        return `
-          <li class="note-item${checked ? " is-done" : ""}">
-            <label>
-              <input type="checkbox" data-note-id="${esc(item.id)}"${checked}>
-              <span class="note-title">${esc(item.title)}</span>
-            </label>
-            ${meta ? `<span class="note-meta">${meta}</span>` : ""}
-          </li>`;
-      })
-      .join("");
+    if (!entry.items.length) {
+      refs.notesList.innerHTML = `<li class="note-empty">${
+        editing ? "Конспектов пока нет — добавьте первый ниже." : "Конспектов пока нет."
+      }</li>`;
+    } else {
+      const done = readDoneNotes();
+      refs.notesList.innerHTML = entry.items
+        .map((item) => {
+          const checked = done.has(item.id) ? " checked" : "";
+          const meta = [
+            item.due ? `сдать ${esc(item.due)}` : "",
+            item.note ? esc(item.note) : "",
+            item.expiresAt ? `исчезнет ${esc(formatExpires(item.expiresAt))}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const remove = editing
+            ? `<button class="note-del" type="button" data-note-delete="${esc(item.id)}" aria-label="Убрать конспект «${esc(item.title)}»" title="Убрать конспект">✕</button>`
+            : "";
+          return `
+            <li class="note-item${checked ? " is-done" : ""}">
+              <label>
+                <input type="checkbox" data-note-id="${esc(item.id)}"${checked}>
+                <span class="note-title">${esc(item.title)}</span>
+              </label>
+              ${remove}
+              ${meta ? `<span class="note-meta">${meta}</span>` : ""}
+            </li>`;
+        })
+        .join("");
+    }
+
+    if (refs.notesHint) {
+      refs.notesHint.textContent = editing
+        ? "Вы администратор: добавляйте и убирайте конспекты, а в поле «Убрать через» укажите промежуток — тогда конспект исчезнет сам. После правок нажмите «Сохранить» и скачайте notes.json."
+        : "Отмечайте готовые — галочки сохраняются в этом браузере.";
+    }
+    if (refs.notesAdmin) refs.notesAdmin.hidden = !editing;
+  }
+
+  function openNotes(name, teacher = "") {
+    pruneExpiredNotes();
+    activeNotesTeacher = teacher || "";
+    const key = notesKeyFor(name);
+    renderNotesDialog(key);
+    if (refs.notesList) refs.notesList.scrollTop = 0;
 
     if (typeof refs.notesDialog.showModal === "function") refs.notesDialog.showModal();
     else refs.notesDialog.setAttribute("open", "");
@@ -915,6 +1040,78 @@
     if (checked) done.add(id);
     else done.delete(id);
     writeDoneNotes(done);
+  }
+
+  function addNoteFromForm() {
+    if (!isAdmin || !activeNotesName) return;
+    const title = refs.noteTitle.value.trim();
+    if (!title) {
+      showToast("Впишите, что нужно написать");
+      refs.noteTitle.focus();
+      return;
+    }
+
+    const ttlRaw = refs.noteTtl.value.trim().replace(",", ".");
+    let expiresAt = "";
+    if (ttlRaw) {
+      const amount = Number(ttlRaw);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast("Промежуток времени должен быть числом больше нуля");
+        refs.noteTtl.focus();
+        return;
+      }
+      const unit = NOTE_TTL_UNITS[refs.noteUnit.value] || NOTE_TTL_UNITS.day;
+      expiresAt = new Date(Date.now() + amount * unit).toISOString();
+    }
+
+    const key = notes[activeNotesName] ? activeNotesName : notesKeyFor(activeNotesName);
+    if (!notes[key]) {
+      notes[key] = {
+        label: "",
+        kind: "",
+        teacher: activeNotesTeacher || "",
+        deadline: "",
+        intro: "",
+        items: [],
+      };
+    }
+    notes[key].items.push({
+      id: `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      note: refs.noteNote.value.trim(),
+      due: refs.noteDue.value.trim(),
+      expiresAt,
+    });
+
+    refs.noteTitle.value = "";
+    refs.noteNote.value = "";
+    refs.noteDue.value = "";
+    refs.noteTtl.value = "";
+    refs.noteUnit.value = "day";
+
+    markDirty("notes");
+    if (data) render();
+    renderNotesDialog(key);
+    showToast(expiresAt ? "Конспект добавлен — исчезнет сам в указанный срок" : "Конспект добавлен");
+  }
+
+  function deleteNoteItem(name, id) {
+    if (!isAdmin) return;
+    const key = notes[name] ? name : notesKeyFor(name);
+    const entry = notes[key];
+    if (!entry) return;
+    const index = entry.items.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    entry.items.splice(index, 1);
+    if (!entry.items.length) delete notes[key];
+
+    const done = readDoneNotes();
+    if (done.delete(id)) writeDoneNotes(done);
+
+    markDirty("notes");
+    if (data) render();
+    renderNotesDialog(key);
+    showToast("Конспект убран");
   }
 
   /* ---------- Отрисовка ---------- */
@@ -947,6 +1144,11 @@
     const notesDeadline = notesMeta.length
       ? `<p class="notes-deadline">${esc(notesMeta.join(" · "))}</p>`
       : "";
+    const addNotesButton = !notesEntry && editable
+      ? `<button class="notes-btn notes-btn-add edit-only" type="button" data-act="notes-add" data-subject="${esc(item.subject)}" data-teacher="${esc(item.teacher || "")}">
+          <span aria-hidden="true">＋</span> Добавить конспект
+        </button>`
+      : "";
 
     return `
       <li class="pair">
@@ -961,6 +1163,7 @@
           ${altText ? `<p class="pair-alt">${altText}</p>` : ""}
           ${notesButton}
           ${notesDeadline}
+          ${addNotesButton}
         </div>
         ${actions}
       </li>`;
@@ -1055,10 +1258,12 @@
     const changed = [];
     if (dirtyBase) changed.push("расписание");
     if (dirtyOverrides) changed.push("замены");
+    if (dirtyNotes) changed.push("конспекты");
 
     const pending = [];
     if (pendingBase) pending.push("schedule.json");
     if (pendingOverrides) pending.push("overrides.json");
+    if (pendingNotes) pending.push("notes.json");
 
     refs.adminStatus.textContent = changed.length
       ? `не сохранено: ${changed.join(", ")}`
@@ -1076,6 +1281,7 @@
       const what = [];
       if (pendingBase) what.push("расписание");
       if (pendingOverrides) what.push("замены и внеурочку");
+      if (pendingNotes) what.push("конспекты");
 
       if (pending.length) {
         const buttons = pending.map((file) => `«Скачать ${file}»`).join(" и ");
@@ -1096,6 +1302,9 @@
 
   function render() {
     if (!data) return;
+    if (pruneExpiredNotes() && activeNotesName && refs.notesDialog && refs.notesDialog.open) {
+      renderNotesDialog(activeNotesName);
+    }
     const monday = mondayForWeek(viewWeek);
     const current = currentWeekNumber();
 
@@ -1189,6 +1398,9 @@
     if (kind === "overrides") {
       dirtyOverrides = true;
       pendingOverrides = true;
+    } else if (kind === "notes") {
+      dirtyNotes = true;
+      pendingNotes = true;
     } else {
       dirtyBase = true;
       pendingBase = true;
@@ -1199,7 +1411,7 @@
   }
 
   function hasUnsaved() {
-    return dirtyBase || dirtyOverrides;
+    return dirtyBase || dirtyOverrides || dirtyNotes;
   }
 
   /* ---------- Редактор базового расписания ---------- */
@@ -1613,12 +1825,45 @@
     return result;
   }
 
+  function exportNotesPayload() {
+    const result = { version: 3, subjects: {} };
+
+    Object.keys(notes).forEach((name) => {
+      const entry = notes[name];
+      const items = (entry.items || [])
+        .filter((item) => !noteExpired(item))
+        .map((item) => {
+          const clean = {
+            id: item.id,
+            title: item.title,
+            note: item.note || "",
+            due: item.due || "",
+          };
+          if (item.expiresAt) clean.expiresAt = item.expiresAt;
+          return clean;
+        });
+      if (!items.length) return;
+
+      const out = {};
+      if (entry.label) out.label = entry.label;
+      if (entry.kind) out.kind = entry.kind;
+      if (entry.teacher) out.teacher = entry.teacher;
+      if (entry.deadline) out.deadline = entry.deadline;
+      if (entry.intro) out.intro = entry.intro;
+      out.items = items;
+      result.subjects[name] = out;
+    });
+
+    return result;
+  }
+
   /* ---------- Черновик в браузере ---------- */
   function buildDraft() {
     return {
       savedAt: new Date().toISOString(),
       schedule: exportPayload(),
       overrides: exportOverridesPayload(),
+      notes: exportNotesPayload(),
     };
   }
 
@@ -1642,6 +1887,7 @@
       downloaded = false;
       dirtyBase = false;
       dirtyOverrides = false;
+      dirtyNotes = false;
       updateAdminUi();
       if (!quiet) {
         showToast("Сохранено в браузере. Для публикации скачайте файлы.");
@@ -1679,7 +1925,7 @@
     downloadBlob(exportPayload(), "schedule.json");
     dirtyBase = false;
     pendingBase = false;
-    downloaded = !pendingBase && !pendingOverrides;
+    downloaded = !pendingBase && !pendingOverrides && !pendingNotes;
     updateAdminUi();
     showToast("schedule.json скачан — замените файл в репозитории");
   }
@@ -1689,9 +1935,19 @@
     downloadBlob(exportOverridesPayload(), "overrides.json");
     dirtyOverrides = false;
     pendingOverrides = false;
-    downloaded = !pendingBase && !pendingOverrides;
+    downloaded = !pendingBase && !pendingOverrides && !pendingNotes;
     updateAdminUi();
     showToast("overrides.json скачан — замените файл в репозитории");
+  }
+
+  function downloadNotes() {
+    if (!data) return;
+    downloadBlob(exportNotesPayload(), "notes.json");
+    dirtyNotes = false;
+    pendingNotes = false;
+    downloaded = !pendingBase && !pendingOverrides && !pendingNotes;
+    updateAdminUi();
+    showToast("notes.json скачан — замените файл в репозитории");
   }
 
   /* ---------- ZIP с двумя JSON ---------- */
@@ -1772,6 +2028,7 @@
     const files = [
       { name: "schedule.json", text: `${JSON.stringify(exportPayload(), null, 2)}\n` },
       { name: "overrides.json", text: `${JSON.stringify(exportOverridesPayload(), null, 2)}\n` },
+      { name: "notes.json", text: `${JSON.stringify(exportNotesPayload(), null, 2)}\n` },
     ];
     const blob = buildZip(files);
     const url = URL.createObjectURL(blob);
@@ -1784,11 +2041,13 @@
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     dirtyBase = false;
     dirtyOverrides = false;
+    dirtyNotes = false;
     pendingBase = false;
     pendingOverrides = false;
+    pendingNotes = false;
     downloaded = true;
     updateAdminUi();
-    showToast("ZIP с двумя JSON скачан — распакуйте перед загрузкой на GitHub");
+    showToast("ZIP с тремя JSON скачан — распакуйте перед загрузкой на GitHub");
   }
 
   function importJson(file) {
@@ -1836,6 +2095,11 @@
       openNotes(button.dataset.notes);
       return;
     }
+    if (act === "notes-add") {
+      if (!isAdmin) return;
+      openNotes(button.dataset.subject || "", button.dataset.teacher || "");
+      return;
+    }
 
     if (!isAdmin) return;
 
@@ -1868,7 +2132,19 @@
     });
 
     refs.notesDialog.addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-note-delete]");
+      if (remove) {
+        deleteNoteItem(activeNotesName, remove.dataset.noteDelete);
+        return;
+      }
       if (event.target === refs.notesDialog) refs.notesDialog.close();
+    });
+  }
+
+  if (refs.notesForm) {
+    refs.notesForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      addNoteFromForm();
     });
   }
 
@@ -1926,6 +2202,8 @@
 
   $("#exportOverridesBtn").addEventListener("click", downloadOverrides);
 
+  $("#exportNotesBtn").addEventListener("click", downloadNotes);
+
   $("#exportZipBtn").addEventListener("click", downloadZip);
 
   $("#importBtn").addEventListener("click", () => $("#importFile").click());
@@ -1939,8 +2217,8 @@
   $("#resetBtn").addEventListener("click", () => {
     if (!isAdmin) return;
     const question = hasUnsaved() || hasDraft
-      ? "Вернуть расписание и замены из файлов? Черновик и нескачанные изменения пропадут."
-      : "Загрузить расписание и замены из файлов заново?";
+      ? "Вернуть расписание, замены и конспекты из файлов? Черновик и нескачанные изменения пропадут."
+      : "Загрузить расписание, замены и конспекты из файлов заново?";
     if (!window.confirm(question)) return;
     clearDraft();
     loadSchedule({ ignoreDraft: true, notify: true });
@@ -2006,4 +2284,11 @@
   document.body.classList.toggle("is-admin", isAdmin);
   loadSchedule();
   window.setInterval(renderNow, 30000);
+  window.setInterval(() => {
+    if (!pruneExpiredNotes()) return;
+    if (data) render();
+    if (activeNotesName && refs.notesDialog && refs.notesDialog.open) {
+      renderNotesDialog(activeNotesName);
+    }
+  }, 15000);
 })();

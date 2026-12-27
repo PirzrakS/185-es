@@ -100,6 +100,7 @@
       <button class="btn btn-small btn-primary" id="saveBtn" type="button">Сохранить</button>
       <button class="btn btn-small" id="exportBtn" type="button">Скачать schedule.json</button>
       <button class="btn btn-small" id="exportOverridesBtn" type="button">Скачать overrides.json</button>
+      <button class="btn btn-small" id="exportNotesBtn" type="button">Скачать notes.json</button>
       <button class="btn btn-small" id="exportZipBtn" type="button">Скачать ZIP</button>
       <button class="btn btn-small" id="importBtn" type="button">Загрузить JSON</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
@@ -173,7 +174,41 @@
       <p class="notes-sub" id="notesSub"></p>
       <p class="notes-intro" id="notesIntro" hidden></p>
       <ol class="notes-list" id="notesList"></ol>
-      <p class="notes-hint">Отмечайте готовые — галочки сохраняются в этом браузере.</p>
+      <p class="notes-hint" id="notesHint">Отмечайте готовые — галочки сохраняются в этом браузере.</p>
+      <form class="notes-admin" id="notesAdmin" hidden>
+        <p class="notes-admin-title">Добавить конспект</p>
+        <label class="field">
+          <span>Что написать</span>
+          <input id="noteTitle" type="text" autocomplete="off" placeholder="Например, Местоимения">
+        </label>
+        <label class="field">
+          <span>Пояснение</span>
+          <input id="noteNote" type="text" autocomplete="off" placeholder="Необязательно">
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Срок сдачи</span>
+            <input id="noteDue" type="text" autocomplete="off" placeholder="Необязательно">
+          </label>
+          <label class="field">
+            <span>Убрать через</span>
+            <input id="noteTtl" type="number" min="1" step="1" inputmode="numeric" placeholder="не убирать">
+          </label>
+        </div>
+        <div class="field-row notes-admin-row">
+          <label class="field">
+            <span>Единица времени</span>
+            <select id="noteUnit">
+              <option value="minute">минут</option>
+              <option value="hour">часов</option>
+              <option value="day" selected>дней</option>
+              <option value="week">недель</option>
+            </select>
+          </label>
+          <button class="btn btn-small btn-primary notes-add-submit" type="submit">Добавить</button>
+        </div>
+        <p class="field-note">Оставьте «Убрать через» пустым — конспект останется навсегда.</p>
+      </form>
       <button class="btn btn-primary" id="notesClose" type="button">Закрыть</button>
     </div>
   </dialog>
